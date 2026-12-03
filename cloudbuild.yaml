@@ -1,0 +1,11 @@
+steps:
+  - name: gcr.io/cloud-builders/docker
+    args:
+      - build
+      - -f
+      - trader/Dockerfile
+      - -t
+      - gcr.io/project-79040880-48fb-4970-933/trader:7pct
+      - .
+images:
+  - gcr.io/project-79040880-48fb-4970-933/trader:7pct

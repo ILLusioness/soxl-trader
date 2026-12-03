@@ -1,0 +1,15 @@
+{
+  "name": "soxl-switch",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "trade": "tsx run.ts",
+    "listen": "tsx run.ts serve",
+    "serve": "tsx run.ts serve",
+    "test": "tsx --test plan.test.ts commands.test.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^20.19.0",
+    "tsx": "^4.20.6"
+  }
+}
