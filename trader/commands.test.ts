@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { applyCommand } from "./commands";
+import { COMMAND_KEYBOARD } from "./telegram";
 import { answerUpdates } from "./inbox";
 import { planOrders } from "./plan";
 import { sessionKind } from "./market";
@@ -13,6 +14,7 @@ test("/start lists the commands", () => {
   assert.match(result.reply, /켜져 있습니다/);
   assert.match(result.reply, /\/report/);
   assert.match(result.reply, /\/seed/);
+  assert.match(result.reply, /화면 아래 버튼/);
   assert.equal(result.state.seed, undefined);
 });
 
@@ -91,7 +93,12 @@ test("bad commands and bad seed amounts are refused without changing state", () 
   assert.match(unknown.reply, /모르는 명령입니다/);
   assert.match(unknown.reply, /\/seed 10000/);
   assert.equal(unknown.state.seed, undefined);
-  for (const text of ["/seed", "/seed abc", "/seed 0", "/seed -5", "시드 수정 0"]) {
+  for (const text of ["/seed", "시드 수정"]) {
+    const result = applyCommand(text, empty);
+    assert.match(result.reply, /시드 수정 10000/);
+    assert.equal(result.state.seed, undefined);
+  }
+  for (const text of ["/seed abc", "/seed 0", "/seed -5", "시드 수정 0"]) {
     const result = applyCommand(text, empty);
     assert.match(result.reply, /0보다 큰 달러 숫자/);
     assert.equal(result.state.seed, undefined);
@@ -126,6 +133,18 @@ test("daily journal is shown as separate days", () => {
   assert.match(result.reply, /2026-12-02/);
   assert.match(result.reply, /2026-12-03/);
   assert.match(result.reply, /TQQQ → SOXL/);
+});
+
+test("screen buttons send commands the bot already understands", () => {
+  const labels = COMMAND_KEYBOARD.keyboard.flat().map((button) => button.text);
+  assert.deepEqual(labels, ["상태", "다음 점검", "거래 보고", "다시 보기", "주문 켜기", "주문 끄기", "시드 수정"]);
+  for (const label of labels) {
+    const result = applyCommand(label, empty);
+    assert.doesNotMatch(result.reply, /모르는 명령입니다/);
+  }
+  assert.equal(applyCommand("주문 켜기", empty).state.ordersEnabled, true);
+  assert.equal(applyCommand("주문 끄기", empty).state.ordersEnabled, false);
+  assert.equal(applyCommand("시드 수정", empty).state.seed, undefined);
 });
 
 test("시드 수정 stores the principal for the next run", () => {

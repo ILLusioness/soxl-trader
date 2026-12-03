@@ -6,6 +6,26 @@ export type TelegramUpdate = {
   };
 };
 
+export type ReplyKeyboard = {
+  keyboard: { text: string }[][];
+  resize_keyboard: boolean;
+  is_persistent: boolean;
+  one_time_keyboard: boolean;
+};
+
+/** Labels are existing commands, so a tap is handled like typed text. */
+export const COMMAND_KEYBOARD: ReplyKeyboard = {
+  keyboard: [
+    [{ text: "상태" }, { text: "다음 점검" }],
+    [{ text: "거래 보고" }, { text: "다시 보기" }],
+    [{ text: "주문 켜기" }, { text: "주문 끄기" }],
+    [{ text: "시드 수정" }],
+  ],
+  resize_keyboard: true,
+  is_persistent: true,
+  one_time_keyboard: false,
+};
+
 export async function deleteWebhook(token: string): Promise<void> {
   const response = await fetch(`https://api.telegram.org/bot${token}/deleteWebhook`, {
     method: "POST",
@@ -36,7 +56,8 @@ export async function getUpdates(
 export async function sendTelegram(
   token: string,
   chatId: string,
-  text: string
+  text: string,
+  replyMarkup: ReplyKeyboard | null = COMMAND_KEYBOARD
 ): Promise<void> {
   const response = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
     method: "POST",
@@ -46,6 +67,7 @@ export async function sendTelegram(
       text: text.slice(0, 4000),
       parse_mode: "HTML",
       disable_web_page_preview: true,
+      ...(replyMarkup ? { reply_markup: replyMarkup } : {}),
     }),
   });
   if (!response.ok) {

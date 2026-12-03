@@ -39,6 +39,10 @@ export function applyCommand(
       reply: blocks([
         { title: "TQQQ · SOXL", lines: ["63거래일 · 7%포인트", "켜져 있습니다."] },
         { title: "명령", lines: COMMAND_HELP.split("\n") },
+        {
+          title: "버튼",
+          lines: ["화면 아래 버튼이 같은 명령을 보냅니다.", "시드는 금액을 이어서 적습니다. 예: 시드 수정 10000"],
+        },
         { title: "분할·병합", lines: SPLIT_LINES },
         { title: "점검", lines: checkLines(sessionOf(context), context.mocStart, context.mocEnd) },
       ]),
@@ -68,6 +72,17 @@ export function applyCommand(
   const seed = command.match(/^(?:\/seed|시드(?: 수정)?)(?:\s+(.*))?$/);
   if (seed) {
     const raw = (seed[1] ?? "").trim();
+    if (!raw) {
+      return {
+        reply: blocks([
+          {
+            title: "시드",
+            lines: ["바꿀 원금을 달러로 이어서 보내세요.", "예: /seed 10000", "예: 시드 수정 10000"],
+          },
+        ]),
+        state,
+      };
+    }
     const amount = /^[0-9][0-9,]*(?:\.[0-9]+)?$/.test(raw) ? Number(raw.replaceAll(",", "")) : Number.NaN;
     if (!Number.isFinite(amount) || amount <= 0) {
       return {
