@@ -5,6 +5,7 @@ import { updateConfigFromEnv } from "./deploy";
 import { answerUpdates, gitPullScreen } from "./inbox";
 import { planOrders } from "./plan";
 import { sessionKind } from "./market";
+import { liveStatusReply, type LiveSnapshot } from "./snapshot";
 import { overlayCommands, type BotState } from "./state";
 import { COMMAND_KEYBOARD } from "./telegram";
 
@@ -34,9 +35,9 @@ test("status, next check, last alert, and order switch", () => {
     hold: "s",
     events: [{ date: "2026-12-02", summary: "보유 SOXL → 목표 SOXL" }],
   };
-  const status = applyCommand("/status", state).reply;
-  assert.match(status, /보유/);
-  assert.match(status, /SOXL/);
+  const status = applyCommand("/status", state);
+  assert.equal(status.action, "live_status");
+  assert.match(status.reply, /조회합니다/);
   assert.match(applyCommand("다음 점검", state).reply, /15:40–15:58/);
   assert.match(applyCommand("/last", state).reply, /목표 SOXL/);
   const enabled = applyCommand("/orders on", state);
@@ -111,17 +112,30 @@ test("bad commands and bad seed amounts are refused without changing state", () 
 test("a holiday tells the user the check and the order are skipped", () => {
   assert.equal(sessionKind("2026-12-25", "Fri"), "holiday");
   assert.equal(sessionKind("2026-12-04", "Fri"), "open");
-  const result = applyCommand("/status", empty, {
-    readOnly: true,
-    ordersEnv: false,
-    mocStart: "15:40",
-    mocEnd: "15:58",
-    closed: true,
-  });
-  assert.match(result.reply, /미국 휴장입니다/);
-  assert.match(result.reply, /오늘은 점검하지 않습니다/);
-  assert.match(result.reply, /주문은 시도하지 않습니다/);
-  assert.match(result.reply, /분할과 병합/);
+  const reply = liveStatusReply(
+    empty,
+    {
+      readOnly: true,
+      ordersEnv: false,
+      mocStart: "15:40",
+      mocEnd: "15:58",
+      closed: true,
+    },
+    {
+      asOf: "2026-12-25",
+      held: "TQQQ",
+      target: "TQQQ",
+      tReturn: 0,
+      sReturn: 0,
+      usd: 0,
+      holdings: [],
+      orders: [],
+    }
+  );
+  assert.match(reply, /미국 휴장입니다/);
+  assert.match(reply, /오늘은 점검하지 않습니다/);
+  assert.match(reply, /주문은 시도하지 않습니다/);
+  assert.match(reply, /분할과 병합/);
 });
 
 test("daily journal is shown as separate days", () => {
@@ -186,6 +200,33 @@ test("업데이트 runs git pull when enabled on the VM", () => {
   assert.match(gitPullScreen("Already up to date.", true), /재시작/);
 });
 
+test("live status shows 63-day returns and the next order plan", () => {
+  const snap: LiveSnapshot = {
+    asOf: "2026-12-03",
+    held: "TQQQ",
+    target: "SOXL",
+    tReturn: 0.1,
+    sReturn: 0.2,
+    usd: 8000,
+    holdings: [{ symbol: "TQQQ", qty: 10, sellable: 10 }],
+    orders: [
+      { side: "sell", symbol: "TQQQ", qty: 10 },
+      { side: "buy", symbol: "SOXL", qty: 50 },
+    ],
+  };
+  const reply = liveStatusReply(
+    { hold: "t", seed: 10000 },
+    { readOnly: true, ordersEnv: false, mocStart: "15:40", mocEnd: "15:58" },
+    snap
+  );
+  assert.match(reply, /TQQQ 63일 10\.0%/);
+  assert.match(reply, /SOXL 63일 20\.0%/);
+  assert.match(reply, /목표 SOXL/);
+  assert.match(reply, /매도 TQQQ 10주/);
+  assert.match(reply, /매수 SOXL 50주/);
+  assert.match(reply, /시드 10,000달러 · 매수예산 8,000달러/);
+});
+
 test("git_pull action runs after the first reply is confirmed", async () => {
   const order: string[] = [];
   const update = { update_id: 9, message: { text: "업데이트", chat: { id: 7 } } };
@@ -212,6 +253,23 @@ test("git_pull action runs after the first reply is confirmed", async () => {
     }
   );
   assert.deepEqual(order, ["confirm:10", "reply:start", "action:git_pull", "reply:pulled"]);
+});
+
+test("status action receives the commanded state", async () => {
+  const seen: string[] = [];
+  await answerUpdates(
+    [{ update_id: 2, message: { text: "상태", chat: { id: 7 } } }],
+    { hold: "t", seed: 5000 },
+    "7",
+    { readOnly: true, ordersEnv: false, mocStart: "15:40", mocEnd: "15:58" },
+    async () => undefined,
+    async () => undefined,
+    async (action, botState) => {
+      seen.push(`${action}:${botState.seed}`);
+      return "ok";
+    }
+  );
+  assert.deepEqual(seen, ["live_status:5000"]);
 });
 
 test("시드 수정 stores the principal for the next run", () => {

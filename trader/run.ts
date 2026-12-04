@@ -13,6 +13,7 @@ import { MeritzClient, meritzFromEnv } from "./meritz";
 import { planOrders, type Holding, type Symbol } from "./plan";
 import { align, localBars, meritzBars } from "./prices";
 import { blocks, checkLines, failureScreen, SPLIT_LINES } from "./screen";
+import { liveStatusReply, loadLiveSnapshot } from "./snapshot";
 import { loadState, overlayCommands, rememberDay, saveState, type BotState } from "./state";
 import { deleteWebhook, getUpdates, sendTelegram } from "./telegram";
 
@@ -139,13 +140,19 @@ async function drainCommands(
     context,
     (next) => confirmOffset(token, stateLocator, next),
     (text) => sendTelegram(token, chatId, text),
-    async (action) => {
-      if (action !== "git_pull") throw new Error(`알 수 없는 작업: ${action}`);
-      const update = context.update;
-      if (!update) throw new Error("git pull 업데이트가 꺼져 있습니다.");
-      const output = await gitPull(update.repoDir);
-      if (update.restart) scheduleRestart();
-      return gitPullScreen(output, update.restart);
+    async (action, botState) => {
+      if (action === "live_status") {
+        const snap = await loadLiveSnapshot(botState, process.env);
+        return liveStatusReply(botState, context, snap);
+      }
+      if (action === "git_pull") {
+        const update = context.update;
+        if (!update) throw new Error("git pull 업데이트가 꺼져 있습니다.");
+        const output = await gitPull(update.repoDir);
+        if (update.restart) scheduleRestart();
+        return gitPullScreen(output, update.restart);
+      }
+      throw new Error(`알 수 없는 작업: ${action}`);
     }
   );
 }

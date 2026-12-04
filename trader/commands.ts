@@ -13,7 +13,7 @@ export type CommandContext = {
   update?: UpdateConfig | null;
 };
 
-export type CommandAction = "git_pull";
+export type CommandAction = "git_pull" | "live_status";
 
 export type CommandResult = {
   reply: string;
@@ -30,7 +30,7 @@ const DEFAULT_CONTEXT: CommandContext = {
 
 export const COMMAND_HELP = [
   "/start 봇 상태와 명령",
-  "/status 또는 상태 보유·신호·주문",
+  "/status 또는 상태 수익률·보유·다음 주문",
   "/next 또는 다음 점검 시각",
   "/report 또는 거래 보고 최근 신호·체결",
   "/last 또는 다시 보기 최근 알림",
@@ -65,7 +65,11 @@ export function applyCommand(
     };
   }
   if (command === "/status" || command === "상태") {
-    return { reply: statusReply(state, context), state };
+    return {
+      reply: blocks([{ title: "상태", lines: ["시세·보유·다음 주문을 조회합니다."] }]),
+      state,
+      action: "live_status",
+    };
   }
   if (command === "/next" || command === "다음 점검") {
     return {
@@ -189,33 +193,6 @@ function sessionOf(context: CommandContext): SessionKind {
   if (context.closed === false) return "open";
   const clock = etClock();
   return sessionKind(clock.date, clock.weekday);
-}
-
-function statusReply(state: BotState, context: CommandContext): string {
-  const held = state.hold === "s" ? "SOXL" : "TQQQ";
-  const today = state.journal?.at(-1);
-  const ordering = ordersAllowed(state, context.ordersEnv);
-  return blocks([
-    { title: "보유", lines: [held, "63거래일 · 7%포인트"] },
-    {
-      title: "신호",
-      lines: today ? [today.date, today.line] : ["최근 신호 없음"],
-    },
-    { title: "점검", lines: checkLines(sessionOf(context), context.mocStart, context.mocEnd) },
-    { title: "분할·병합", lines: SPLIT_LINES },
-    {
-      title: "주문",
-      lines: [
-        ordering ? "주문 허용" : "주문 꺼짐",
-        context.readOnly ? "조회 전용" : "주문 전송 가능",
-        state.seed != null ? `시드 ${formatUsd(state.seed)}달러` : "시드 제한 없음",
-      ],
-    },
-    {
-      title: "오늘",
-      lines: today ? [today.date, today.line] : ["오늘 거래 내역이 없습니다."],
-    },
-  ]);
 }
 
 function reportReply(state: BotState): string {

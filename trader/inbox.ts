@@ -11,7 +11,7 @@ export async function answerUpdates(
   context: CommandContext,
   confirm: (state: BotState) => Promise<void>,
   reply: (text: string) => Promise<void>,
-  runAction?: (action: CommandAction) => Promise<string>
+  runAction?: (action: CommandAction, state: BotState) => Promise<string>
 ): Promise<BotState> {
   let next = state;
   const ordered = [...updates].sort((a, b) => a.update_id - b.update_id);
@@ -46,7 +46,7 @@ export async function answerUpdates(
     }
     if (action && runAction) {
       try {
-        const detail = await runAction(action);
+        const detail = await runAction(action, pending);
         await reply(detail);
       } catch (error) {
         const reason = error instanceof Error ? error.message : "작업을 끝내지 못했습니다.";
