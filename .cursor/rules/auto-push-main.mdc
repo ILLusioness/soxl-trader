@@ -1,0 +1,16 @@
+---
+description: After code changes, commit and push to GitHub main without asking
+alwaysApply: true
+---
+
+# Auto commit and push to main
+
+When finishing code changes in this repo:
+
+1. Update local files as usual.
+2. Without asking for confirmation, create a commit on `main` (or merge into `main` if already on a feature branch the user wanted merged).
+3. Push to `origin/main` without asking.
+4. Never commit `node_modules/`, `.env`, secrets, or credentials.
+5. Use a concise commit message focused on why.
+6. Do not update git config. If author identity is missing, use the last commit's author via env vars for that commit only.
+7. If push fails due to auth, stop and tell the user which command failed; do not hunt for credentials.
