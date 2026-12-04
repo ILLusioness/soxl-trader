@@ -19,7 +19,7 @@ export const COMMAND_KEYBOARD: ReplyKeyboard = {
     [{ text: "상태" }, { text: "다음 점검" }],
     [{ text: "거래 보고" }, { text: "다시 보기" }],
     [{ text: "주문 켜기" }, { text: "주문 끄기" }],
-    [{ text: "시드 수정" }],
+    [{ text: "시드 수정" }, { text: "업데이트" }],
   ],
   resize_keyboard: true,
   is_persistent: true,

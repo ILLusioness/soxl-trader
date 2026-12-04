@@ -1,4 +1,5 @@
 import { etClock } from "./clock";
+import type { UpdateConfig } from "./deploy";
 import { sessionKind, type SessionKind } from "./market";
 import { blocks, checkLines, SPLIT_LINES } from "./screen";
 import type { BotState } from "./state";
@@ -9,6 +10,15 @@ export type CommandContext = {
   mocStart: string;
   mocEnd: string;
   closed?: boolean;
+  update?: UpdateConfig | null;
+};
+
+export type CommandAction = "git_pull";
+
+export type CommandResult = {
+  reply: string;
+  state: BotState;
+  action?: CommandAction;
 };
 
 const DEFAULT_CONTEXT: CommandContext = {
@@ -26,13 +36,14 @@ export const COMMAND_HELP = [
   "/last 또는 다시 보기 최근 알림",
   "/seed 10000 또는 시드 수정 10000 투자 원금(달러)",
   "/orders on 또는 주문 켜기, /orders off 또는 주문 끄기",
+  "/update 또는 업데이트 GitHub git pull 후 재시작",
 ].join("\n");
 
 export function applyCommand(
   text: string,
   state: BotState,
   context: CommandContext = DEFAULT_CONTEXT
-): { reply: string; state: BotState } {
+): CommandResult {
   const command = text.trim().replace(/@\S+/g, "").replace(/\s+/g, " ").trim();
   if (command === "/start" || command === "시작") {
     return {
@@ -41,7 +52,11 @@ export function applyCommand(
         { title: "명령", lines: COMMAND_HELP.split("\n") },
         {
           title: "버튼",
-          lines: ["화면 아래 버튼이 같은 명령을 보냅니다.", "시드는 금액을 이어서 적습니다. 예: 시드 수정 10000"],
+          lines: [
+            "화면 아래 버튼이 같은 명령을 보냅니다.",
+            "시드는 금액을 이어서 적습니다. 예: 시드 수정 10000",
+            "업데이트는 VM에서 git pull 한 뒤 봇을 다시 켭니다.",
+          ],
         },
         { title: "분할·병합", lines: SPLIT_LINES },
         { title: "점검", lines: checkLines(sessionOf(context), context.mocStart, context.mocEnd) },
@@ -68,6 +83,29 @@ export function applyCommand(
   }
   if (command === "/report" || command === "거래 보고" || command === "거래보고") {
     return { reply: reportReply(state), state };
+  }
+  if (command === "/update" || command === "업데이트") {
+    if (!context.update) {
+      return {
+        reply: blocks([
+          {
+            title: "업데이트",
+            lines: ["이 실행에서는 git pull 업데이트가 꺼져 있습니다.", "VM에서 UPDATE_GIT_PULL=1 로 켜세요."],
+          },
+        ]),
+        state,
+      };
+    }
+    return {
+      reply: blocks([
+        {
+          title: "업데이트",
+          lines: ["GitHub에서 git pull 한 뒤 봇을 재시작합니다."],
+        },
+      ]),
+      state,
+      action: "git_pull",
+    };
   }
   const seed = command.match(/^(?:\/seed|시드(?: 수정)?)(?:\s+(.*))?$/);
   if (seed) {

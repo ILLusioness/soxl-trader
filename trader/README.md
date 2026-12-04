@@ -15,7 +15,7 @@ npm run trade
 
 키가 없으면 저장소의 과거 시세로 오늘 신호만 계산합니다.
 
-텔레그램 명령은 `/start`, `/status`(상태), `/next`(다음 점검), `/report`(거래 보고), `/last`(다시 보기), `/seed 10000`(시드 수정), `/orders on|off`(주문 켜기·끄기)입니다. 봇 답장에는 같은 명령의 화면 아래 버튼이 붙습니다. 시드 버튼은 금액만 안내하고, `시드 수정 10000`처럼 숫자를 받아야 저장합니다. 명령은 켜 둔 `serve`가 받고, 시드와 주문 스위치는 상태 파일에 저장합니다. 일일 작업은 그 파일을 다음 실행에서 읽습니다. 주문 기본값은 꺼져 있고, 조회 전용입니다.
+텔레그램 명령은 `/start`, `/status`(상태), `/next`(다음 점검), `/report`(거래 보고), `/last`(다시 보기), `/seed 10000`(시드 수정), `/orders on|off`(주문 켜기·끄기), `/update`(업데이트)입니다. 봇 답장에는 같은 명령의 화면 아래 버튼이 붙습니다. **업데이트**는 VM 저장소에서 `git pull --ff-only` 한 뒤 프로세스를 종료하고, systemd가 다시 켭니다. 명령은 켜 둔 `serve`가 받고, 시드와 주문 스위치는 상태 파일에 저장합니다. 일일 작업은 cron이 같은 파일을 읽습니다. 주문 기본값은 꺼져 있고, 조회 전용입니다.
 
 ## 메리츠·텔레그램 준비
 
@@ -34,50 +34,79 @@ npm run trade
 
 TQQQ와 SOXL은 나스닥 코드 `0537`로 주문합니다.
 
-## GCP
+## GCP VM에서 돌리기 (권장)
 
-서울 리전 예시입니다. 프로젝트와 버킷 이름은 본인 것으로 바꿉니다.
+이미 켜 둔 Compute Engine VM에 올립니다. Cloud Run처럼 이미지를 다시 구울 필요 없이, GitHub에 push한 뒤 텔레그램 **업데이트**로 `git pull`하면 됩니다.
 
-저장소 루트에서 이미지를 만듭니다. 웹 앱용 Dockerfile이 루트에 없으므로 `-f trader/Dockerfile`을 지정합니다.
+### 1. VM에 코드 받기
 
-```bash
-gcloud artifacts repositories create switch --repository-format docker --location asia-northeast3
-gcloud builds submit --tag asia-northeast3-docker.pkg.dev/PROJECT/switch/soxl-switch -f trader/Dockerfile .
-
-gcloud run jobs deploy soxl-switch \
-  --image asia-northeast3-docker.pkg.dev/PROJECT/switch/soxl-switch \
-  --region asia-northeast3 \
-  --set-env-vars MERITZ_READ_ONLY=1,ORDERS=0,STATE_GCS_URI=gs://BUCKET/switch-state.json,MERITZ_MAC_ADDRESS=A1B2C3D4E5F6 \
-  --set-secrets MERITZ_APP_KEY=meritz-app-key:latest,MERITZ_APP_SECRET=meritz-app-secret:latest,TELEGRAM_BOT_TOKEN=telegram-bot-token:latest,TELEGRAM_CHAT_ID=telegram-chat-id:latest
-
-gcloud scheduler jobs create http soxl-switch-close \
-  --location asia-northeast3 \
-  --schedule "40 15 * * 1-5" \
-  --time-zone "America/New_York" \
-  --uri "https://run.googleapis.com/v2/projects/PROJECT/locations/asia-northeast3/jobs/soxl-switch:run" \
-  --http-method POST \
-  --oauth-service-account-email JOB_RUNNER@PROJECT.iam.gserviceaccount.com
-```
-
-상태 파일을 두는 버킷에는 이 작업의 서비스 계정에 읽기·쓰기 권한이 필요합니다. 첫 배포는 조회 전용으로 두고, 텔레그램에 신호가 도착하는 것을 확인한 다음 실주문을 켭니다.
-
-평일 한 번 도는 Job은 텔레그램 명령을 기다리지 않습니다. 같은 이미지로 Job을 다시 배포한 뒤, 명령을 받는 서비스만 `serve`로 켜 둡니다. `STATE_GCS_URI`는 Job과 같아야 합니다.
+SSH로 VM에 접속한 뒤 (경로는 본인 홈에 맞게):
 
 ```bash
-gcloud builds submit --tag asia-northeast3-docker.pkg.dev/PROJECT/switch/soxl-switch -f trader/Dockerfile .
+sudo apt-get update
+sudo apt-get install -y git
+# Node 22가 없으면 설치합니다.
+curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash -
+sudo apt-get install -y nodejs
 
-gcloud run jobs update soxl-switch \
-  --region asia-northeast3 \
-  --image asia-northeast3-docker.pkg.dev/PROJECT/switch/soxl-switch
-
-gcloud run deploy soxl-listen \
-  --image asia-northeast3-docker.pkg.dev/PROJECT/switch/soxl-switch \
-  --region asia-northeast3 \
-  --min-instances=1 \
-  --max-instances=1 \
-  --no-cpu-throttling \
-  --command=npx \
-  --args=tsx,run.ts,serve \
-  --set-env-vars=MERITZ_READ_ONLY=1,ORDERS=0,STATE_GCS_URI=gs://BUCKET/switch-state.json \
-  --set-secrets=TELEGRAM_BOT_TOKEN=telegram-bot-token:latest,TELEGRAM_CHAT_ID=telegram-chat-id:latest
+cd ~
+git clone https://github.com/ILLusioness/soxl-trader.git
+cd soxl-trader/trader
+npm ci
+cp env.example .env
+nano .env   # TELEGRAM_*, MERITZ_*, STATE_PATH 등 채움
 ```
+
+비공개 저장소면 GitHub Deploy Key 또는 `gh auth` / PAT로 clone합니다. VM에서 `git pull`이 비밀번호 없이 되어야 텔레그램 업데이트가 됩니다.
+
+상태 파일은 로컬이면 `STATE_PATH=./state.json`, GCS를 쓰면 `STATE_GCS_URI=gs://BUCKET/switch-state.json`과 VM 서비스 계정 읽기·쓰기 권한이 필요합니다.
+
+### 2. 텔레그램 리스너 (systemd)
+
+[`soxl-listen.service`](soxl-listen.service)의 `USER`와 경로를 본인 계정으로 고친 뒤:
+
+```bash
+sudo cp ~/soxl-trader/trader/soxl-listen.service /etc/systemd/system/soxl-listen.service
+sudo nano /etc/systemd/system/soxl-listen.service
+sudo systemctl daemon-reload
+sudo systemctl enable --now soxl-listen
+sudo systemctl status soxl-listen
+```
+
+`Restart=always`라서 텔레그램 **업데이트**가 프로세스를 종료하면 수 초 안에 다시 뜹니다.
+
+### 3. 일일 점검 (cron)
+
+뉴욕 평일 15:40에 한 번 `trade`를 돌립니다.
+
+```bash
+crontab -e
+```
+
+예 (VM 타임존이 UTC일 때, 서머타임에 따라 20:40 UTC ≈ 뉴욕 15:40 EDT):
+
+```cron
+40 20 * * 1-5 cd /home/USER/soxl-trader/trader && /usr/bin/npx tsx run.ts >> /home/USER/soxl-trader/trader/cron.log 2>&1
+```
+
+더 정확히 하려면 cron 앞에 `TZ=America/New_York`를 쓰거나, systemd timer를 씁니다.
+
+```cron
+TZ=America/New_York
+40 15 * * 1-5 cd /home/USER/soxl-trader/trader && /usr/bin/npx tsx run.ts >> /home/USER/soxl-trader/trader/cron.log 2>&1
+```
+
+`STATE_PATH` / `STATE_GCS_URI`는 listen과 같아야 시드·주문 스위치가 이어집니다.
+
+### 4. 텔레그램에서 코드 갱신
+
+1. PC에서 `main`에 push  
+2. 텔레그램 **업데이트** (또는 `/update`)  
+3. 봇이 `git pull` 결과를 보낸 뒤 재시작  
+4. `/start`로 새 코드 확인  
+
+의존성(`package.json`)이 바뀌면 VM에서 한 번 `cd trader && npm ci`를 실행합니다.
+
+### 5. Cloud Run은 쓰지 않아도 됨
+
+예전에 쓰던 `soxl-trader-listen` Cloud Run·Cloud Build는 꺼 두어도 됩니다. 같은 텔레그램 봇 토큰을 **동시에** Cloud Run과 VM에서 쓰면 `getUpdates`가 꼬입니다. VM만 쓰려면 Cloud Run listen을 중지하거나 삭제하세요.

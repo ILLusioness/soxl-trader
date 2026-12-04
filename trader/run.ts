@@ -6,7 +6,8 @@ import { decideHold, SWITCH_LOOKBACK, type Sleeve } from "../src/lib/pair-signal
 import { SWITCH_BAND } from "./band";
 import { etClock, inOrderWindow } from "./clock";
 import { ordersAllowed, type CommandContext } from "./commands";
-import { answerUpdates } from "./inbox";
+import { gitPull, scheduleRestart, updateConfigFromEnv } from "./deploy";
+import { answerUpdates, gitPullScreen } from "./inbox";
 import { sessionKind } from "./market";
 import { MeritzClient, meritzFromEnv } from "./meritz";
 import { planOrders, type Holding, type Symbol } from "./plan";
@@ -137,16 +138,26 @@ async function drainCommands(
     chatId,
     context,
     (next) => confirmOffset(token, stateLocator, next),
-    (text) => sendTelegram(token, chatId, text)
+    (text) => sendTelegram(token, chatId, text),
+    async (action) => {
+      if (action !== "git_pull") throw new Error(`알 수 없는 작업: ${action}`);
+      const update = context.update;
+      if (!update) throw new Error("git pull 업데이트가 꺼져 있습니다.");
+      const output = await gitPull(update.repoDir);
+      if (update.restart) scheduleRestart();
+      return gitPullScreen(output, update.restart);
+    }
   );
 }
 
 function commandContext(env: NodeJS.ProcessEnv, readOnly: boolean): CommandContext {
+  const updateEnabled = env.UPDATE_GIT_PULL !== "0";
   return {
     readOnly,
     ordersEnv: env.ORDERS === "1",
     mocStart: env.MOC_START || "15:40",
     mocEnd: env.MOC_END || "15:58",
+    update: updateEnabled ? updateConfigFromEnv(env) : null,
   };
 }
 

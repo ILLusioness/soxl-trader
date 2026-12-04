@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { applyCommand } from "./commands";
-import { COMMAND_KEYBOARD } from "./telegram";
-import { answerUpdates } from "./inbox";
+import { updateConfigFromEnv } from "./deploy";
+import { answerUpdates, gitPullScreen } from "./inbox";
 import { planOrders } from "./plan";
 import { sessionKind } from "./market";
 import { overlayCommands, type BotState } from "./state";
+import { COMMAND_KEYBOARD } from "./telegram";
 
 const empty: BotState = { hold: "t" };
 
@@ -15,6 +16,7 @@ test("/start lists the commands", () => {
   assert.match(result.reply, /\/report/);
   assert.match(result.reply, /\/seed/);
   assert.match(result.reply, /화면 아래 버튼/);
+  assert.match(result.reply, /\/update/);
   assert.equal(result.state.seed, undefined);
 });
 
@@ -137,14 +139,79 @@ test("daily journal is shown as separate days", () => {
 
 test("screen buttons send commands the bot already understands", () => {
   const labels = COMMAND_KEYBOARD.keyboard.flat().map((button) => button.text);
-  assert.deepEqual(labels, ["상태", "다음 점검", "거래 보고", "다시 보기", "주문 켜기", "주문 끄기", "시드 수정"]);
+  assert.deepEqual(labels, [
+    "상태",
+    "다음 점검",
+    "거래 보고",
+    "다시 보기",
+    "주문 켜기",
+    "주문 끄기",
+    "시드 수정",
+    "업데이트",
+  ]);
   for (const label of labels) {
-    const result = applyCommand(label, empty);
+    const result = applyCommand(label, empty, {
+      readOnly: true,
+      ordersEnv: false,
+      mocStart: "15:40",
+      mocEnd: "15:58",
+      update: updateConfigFromEnv({}),
+    });
     assert.doesNotMatch(result.reply, /모르는 명령입니다/);
   }
   assert.equal(applyCommand("주문 켜기", empty).state.ordersEnabled, true);
   assert.equal(applyCommand("주문 끄기", empty).state.ordersEnabled, false);
   assert.equal(applyCommand("시드 수정", empty).state.seed, undefined);
+});
+
+test("업데이트 runs git pull when enabled on the VM", () => {
+  const missing = applyCommand("업데이트", empty, {
+    readOnly: true,
+    ordersEnv: false,
+    mocStart: "15:40",
+    mocEnd: "15:58",
+    update: null,
+  });
+  assert.equal(missing.action, undefined);
+  assert.match(missing.reply, /꺼져 있습니다/);
+  const ready = applyCommand("/update", empty, {
+    readOnly: true,
+    ordersEnv: false,
+    mocStart: "15:40",
+    mocEnd: "15:58",
+    update: { repoDir: "/tmp/soxl-trader", restart: true },
+  });
+  assert.equal(ready.action, "git_pull");
+  assert.match(ready.reply, /git pull/);
+  assert.match(gitPullScreen("Already up to date.", true), /재시작/);
+});
+
+test("git_pull action runs after the first reply is confirmed", async () => {
+  const order: string[] = [];
+  const update = { update_id: 9, message: { text: "업데이트", chat: { id: 7 } } };
+  await answerUpdates(
+    [update],
+    { hold: "t" },
+    "7",
+    {
+      readOnly: true,
+      ordersEnv: false,
+      mocStart: "15:40",
+      mocEnd: "15:58",
+      update: { repoDir: "/tmp/soxl-trader", restart: true },
+    },
+    async (state) => {
+      order.push(`confirm:${state.updateOffset}`);
+    },
+    async (text) => {
+      order.push(`reply:${/받았습니다/.test(text) ? "pulled" : "start"}`);
+    },
+    async (action) => {
+      order.push(`action:${action}`);
+      return gitPullScreen("Already up to date.", true);
+    }
+  );
+  assert.deepEqual(order, ["confirm:10", "reply:start", "action:git_pull", "reply:pulled"]);
 });
 
 test("시드 수정 stores the principal for the next run", () => {
